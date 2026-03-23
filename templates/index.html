@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VPCA - 出来高・価格サイクル分析ダッシュボード</title>
+    <meta name="description" content="全銘柄24時間監視。移動平均線3本×価格位置の組み合わせで資金流入の初動を色と数値で可視化。">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Noto+Sans+JP:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-primary: #0a0e1a;
+            --bg-secondary: #111827;
+            --bg-card: #1a2035;
+            --bg-card-hover: #1f2847;
+            --border: rgba(255,255,255,0.06);
+            --text-primary: #f0f2f5;
+            --text-secondary: #8b95a8;
+            --text-muted: #5a6478;
+            --accent-green: #00e676;
+            --accent-yellow-green: #76ff03;
+            --accent-yellow: #ffc400;
+            --accent-orange: #ff9100;
+            --accent-red: #ff1744;
+            --accent-purple: #d500f9;
+            --accent-blue: #448aff;
+            --accent-gold: #ffd700;
+            --stage1: #00e676;
+            --stage2: #76ff03;
+            --stage3: #ffc400;
+            --stage4: #ff9100;
+            --stage5: #ff1744;
+            --stage6: #d500f9;
+        }
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            line-height: 1.6;
+        }
+
+        /* ===== ヘッダー ===== */
+        .header {
+            background: linear-gradient(135deg, #0d1321 0%, #1a1f3a 50%, #0d1321 100%);
+            border-bottom: 1px solid var(--border);
+            padding: 1rem 2rem;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            backdrop-filter: blur(16px);
+        }
+        .header-inner {
+            max-width: 1700px;
+            margin: 0 auto;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .logo { display: flex; align-items: center; gap: 0.75rem; }
+        .logo-icon {
+            width: 40px; height: 40px;
+            background: linear-gradient(135deg, var(--accent-green), var(--accent-blue));
+            border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 1.2rem; font-weight: 900;
+            animation: pulse-glow 3s infinite;
+        }
+        @keyframes pulse-glow {
+            0%,100% { box-shadow: 0 0 10px rgba(0,230,118,0.3); }
+            50% { box-shadow: 0 0 25px rgba(0,230,118,0.6); }
+        }
+        .logo h1 {
+            font-size: 1.3rem; font-weight: 800;
+            background: linear-gradient(90deg, var(--accent-green), var(--accent-blue));
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+        }
+        .logo .subtitle { font-size: 0.7rem; color: var(--text-muted); font-weight: 400; }
+        .header-actions { display: flex; gap: 0.75rem; align-items: center; }
+        .last-update { font-size: 0.75rem; color: var(--text-muted); }
+        .btn {
+            padding: 0.5rem 1.2rem; border: none; border-radius: 8px;
+            font-size: 0.8rem; font-weight: 600; cursor: pointer;
+            transition: all 0.3s; font-family: inherit;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, var(--accent-green), #00b86b);
+            color: #000;
+        }
+        .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(0,230,118,0.3); }
+        .btn-secondary { background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border); }
+        .btn-secondary:hover { background: var(--bg-card-hover); }
+        .btn-gold {
+            background: linear-gradient(135deg, #ffd700, #ff8c00);
+            color: #000;
+        }
+        .btn-gold:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(255,215,0,0.3); }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none !important; }
+
+        /* ===== メインコンテンツ ===== */
+        .main { max-width: 1700px; margin: 0 auto; padding: 1.5rem 2rem; }
+
+        /* ===== KPIカード ===== */
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 1rem; margin-bottom: 1.5rem;
+        }
+        .kpi-card {
+            background: var(--bg-card); border: 1px solid var(--border);
+            border-radius: 12px; padding: 1.2rem; text-align: center;
+            transition: all 0.3s; position: relative; overflow: hidden;
+        }
+        .kpi-card::before {
+            content: ''; position: absolute; top: 0; left: 0; right: 0;
+            height: 3px; background: var(--card-accent, var(--accent-blue));
+        }
+        .kpi-card:hover { transform: translateY(-3px); box-shadow: 0 8px 30px rgba(0,0,0,0.3); }
+        .kpi-value { font-size: 2rem; font-weight: 800; color: var(--card-accent, var(--text-primary)); }
+        .kpi-label { font-size: 0.75rem; color: var(--text-secondary); margin-top: 0.3rem; font-weight: 500; }
+        .kpi-sub { font-size: 0.65rem; color: var(--text-muted); margin-top: 0.2rem; }
+
+        /* ===== タブ ===== */
+        .tabs {
+            display: flex; gap: 0.5rem; margin-bottom: 1.5rem;
+            border-bottom: 1px solid var(--border);
+        }
+        .tab {
+            padding: 0.7rem 1.5rem; background: transparent; border: none;
+            color: var(--text-secondary); font-size: 0.85rem; font-weight: 600;
+            cursor: pointer; border-bottom: 2px solid transparent;
+            transition: all 0.3s; font-family: inherit;
+        }
+        .tab.active { color: var(--accent-green); border-bottom-color: var(--accent-green); }
+        .tab:hover:not(.active) { color: var(--text-primary); }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+
+        /* ===== フィルタ ===== */
+        .filters { display: flex; gap: 0.75rem; margin-bottom: 1rem; flex-wrap: wrap; align-items: center; }
+        .filter-group { display: flex; align-items: center; gap: 0.4rem; }
+        .filter-label { font-size: 0.75rem; color: var(--text-secondary); font-weight: 500; }
+        .filter-btn {
+            padding: 0.3rem 0.7rem; background: var(--bg-card); border: 1px solid var(--border);
+            border-radius: 6px; color: var(--text-secondary); font-size: 0.72rem;
+            cursor: pointer; transition: all 0.2s; font-family: inherit;
+        }
+        .filter-btn:hover, .filter-btn.active {
+            border-color: var(--accent-green); color: var(--accent-green);
+            background: rgba(0,230,118,0.08);
+        }
+        .search-input {
+            padding: 0.4rem 0.8rem; background: var(--bg-card); border: 1px solid var(--border);
+            border-radius: 8px; color: var(--text-primary); font-size: 0.8rem;
+            outline: none; width: 200px; font-family: inherit;
+        }
+        .search-input:focus { border-color: var(--accent-blue); box-shadow: 0 0 0 3px rgba(68,138,255,0.15); }
+        .search-input::placeholder { color: var(--text-muted); }
+
+        /* ===== テーブル ===== */
+        .table-container {
+            background: var(--bg-card); border: 1px solid var(--border);
+            border-radius: 12px; overflow: hidden;
+        }
+        .table-scroll { overflow-x: auto; max-height: 70vh; overflow-y: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+        thead { position: sticky; top: 0; z-index: 10; }
+        th {
+            background: #151b2e; color: var(--text-secondary); padding: 0.75rem 1rem;
+            text-align: left; font-weight: 600; font-size: 0.72rem;
+            text-transform: uppercase; letter-spacing: 0.05em; cursor: pointer;
+            white-space: nowrap; user-select: none; border-bottom: 1px solid var(--border);
+        }
+        th:hover { color: var(--text-primary); background: #1a2240; }
+        th .sort-arrow { margin-left: 4px; opacity: 0.4; }
+        th.sorted .sort-arrow { opacity: 1; color: var(--accent-green); }
+        td {
+            padding: 0.6rem 1rem; border-bottom: 1px solid rgba(255,255,255,0.03);
+            white-space: nowrap;
+        }
+        tr { transition: background 0.2s; }
+        tr:hover { background: rgba(255,255,255,0.03); }
+        .ticker-cell { font-weight: 700; color: var(--accent-blue); cursor: pointer; }
+        .ticker-cell:hover { text-decoration: underline; }
+        .name-cell { color: var(--text-primary); font-weight: 500; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+        .sector-cell { color: var(--text-secondary); font-size: 0.72rem; }
+        .price-cell { font-weight: 600; font-variant-numeric: tabular-nums; }
+        .volume-cell { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+
+        /* ===== ステージバッジ ===== */
+        .stage-badge {
+            display: inline-flex; align-items: center; gap: 0.3rem;
+            padding: 0.25rem 0.65rem; border-radius: 6px;
+            font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap;
+        }
+        .stage-1 { background: rgba(0,230,118,0.15); color: #00e676; border: 1px solid rgba(0,230,118,0.3); }
+        .stage-2 { background: rgba(118,255,3,0.12); color: #76ff03; border: 1px solid rgba(118,255,3,0.3); }
+        .stage-3 { background: rgba(255,196,0,0.12); color: #ffc400; border: 1px solid rgba(255,196,0,0.3); }
+        .stage-4 { background: rgba(255,145,0,0.12); color: #ff9100; border: 1px solid rgba(255,145,0,0.3); }
+        .stage-5 { background: rgba(255,23,68,0.12); color: #ff1744; border: 1px solid rgba(255,23,68,0.3); }
+        .stage-6 { background: rgba(213,0,249,0.12); color: #d500f9; border: 1px solid rgba(213,0,249,0.3); }
+
+        /* ===== アラートカード ===== */
+        .alerts-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 1rem; margin-bottom: 1.5rem;
+        }
+        .alert-card {
+            background: var(--bg-card); border: 1px solid var(--border);
+            border-radius: 10px; padding: 1rem; transition: all 0.3s;
+        }
+        .alert-card:hover { transform: translateY(-2px); box-shadow: 0 4px 20px rgba(0,0,0,0.3); }
+        .alert-card.hot { border-color: rgba(255,23,68,0.3); box-shadow: 0 0 20px rgba(255,23,68,0.1); }
+        .alert-card.bullish { border-color: rgba(0,230,118,0.3); box-shadow: 0 0 20px rgba(0,230,118,0.1); }
+        .alert-ticker { font-size: 1.1rem; font-weight: 800; color: var(--accent-blue); }
+        .alert-name { font-size: 0.8rem; color: var(--text-secondary); margin-left: 0.5rem; }
+        .alert-type { font-size: 0.8rem; margin-top: 0.3rem; font-weight: 600; }
+        .alert-details { font-size: 0.72rem; color: var(--text-secondary); margin-top: 0.4rem; }
+
+        /* ===== ステージ分布 ===== */
+        .stage-distribution { display: flex; gap: 1.5rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
+        .dist-chart {
+            flex: 1; min-width: 300px; background: var(--bg-card);
+            border: 1px solid var(--border); border-radius: 12px; padding: 1.2rem;
+        }
+        .dist-title { font-size: 0.85rem; font-weight: 700; margin-bottom: 1rem; }
+        .bar-row { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
+        .bar-label { width: 80px; font-size: 0.7rem; font-weight: 600; text-align: right; }
+        .bar-track {
+            flex: 1; height: 24px; background: rgba(255,255,255,0.04);
+            border-radius: 4px; overflow: hidden;
+        }
+        .bar-fill {
+            height: 100%; border-radius: 4px; transition: width 0.8s ease;
+            display: flex; align-items: center; padding-left: 8px;
+            font-size: 0.68rem; font-weight: 700; color: rgba(0,0,0,0.7);
+        }
+        .bar-count { font-size: 0.7rem; font-weight: 600; color: var(--text-secondary); width: 40px; text-align: right; }
+
+        /* ===== レポートセクション ===== */
+        .report-section { margin-bottom: 1.5rem; }
+        .report-header {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 1rem;
+        }
+        .report-category {
+            background: var(--bg-card); border: 1px solid var(--border);
+            border-radius: 12px; padding: 1.2rem; margin-bottom: 1rem;
+        }
+        .report-category-title {
+            font-size: 1rem; font-weight: 800; margin-bottom: 0.8rem;
+            display: flex; align-items: center; gap: 0.5rem;
+        }
+        .report-stock {
+            background: var(--bg-secondary); border: 1px solid var(--border);
+            border-radius: 8px; padding: 0.8rem 1rem; margin-bottom: 0.5rem;
+            display: flex; justify-content: space-between; align-items: center;
+            flex-wrap: wrap; gap: 0.5rem;
+            transition: all 0.2s;
+        }
+        .report-stock:hover { background: var(--bg-card-hover); border-color: rgba(255,255,255,0.1); }
+        .report-stock-main {
+            display: flex; align-items: center; gap: 0.75rem; flex: 1; min-width: 200px;
+        }
+        .report-stock-ticker {
+            font-weight: 800; color: var(--accent-blue); font-size: 0.9rem;
+            cursor: pointer; min-width: 50px;
+        }
+        .report-stock-ticker:hover { text-decoration: underline; }
+        .report-stock-name { font-weight: 600; font-size: 0.85rem; }
+        .report-stock-sector { font-size: 0.7rem; color: var(--text-muted); }
+        .report-stock-stages { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+        .report-stock-score {
+            font-size: 1.1rem; font-weight: 900; min-width: 40px; text-align: right;
+        }
+        .report-stock-rating { font-size: 0.72rem; font-weight: 600; }
+        .report-reasons {
+            width: 100%; padding-top: 0.5rem; border-top: 1px solid rgba(255,255,255,0.04);
+            margin-top: 0.3rem;
+        }
+        .report-reason {
+            font-size: 0.7rem; color: var(--text-secondary); padding: 0.1rem 0;
+        }
+
+        /* ===== テーマ ===== */
+        .theme-card {
+            background: var(--bg-card); border: 1px solid var(--border);
+            border-radius: 12px; padding: 1.5rem; margin-bottom: 1rem;
+        }
+        .theme-title { font-size: 1rem; font-weight: 700; margin-bottom: 0.3rem; }
+        .ai-analysis {
+            background: var(--bg-card); border: 1px solid rgba(68,138,255,0.2);
+            border-radius: 12px; padding: 1.5rem; margin-top: 1rem;
+            line-height: 1.8; font-size: 0.85rem;
+        }
+        .ai-analysis h2, .ai-analysis h3 { color: var(--accent-blue); margin: 1rem 0 0.5rem; }
+        .news-list { list-style: none; }
+        .news-item { padding: 0.6rem 0; border-bottom: 1px solid var(--border); font-size: 0.8rem; }
+        .news-item a { color: var(--text-primary); text-decoration: none; }
+        .news-item a:hover { color: var(--accent-blue); }
+
+        /* ===== ローディング ===== */
+        .loading { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 4rem; color: var(--text-muted); }
+        .spinner {
+            width: 40px; height: 40px;
+            border: 3px solid var(--border); border-top-color: var(--accent-green);
+            border-radius: 50%; animation: spin 0.8s linear infinite; margin-bottom: 1rem;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* ===== 無料API情報 ===== */
+        .api-info {
+            background: var(--bg-card); border: 1px solid rgba(68,138,255,0.2);
+            border-radius: 12px; padding: 1.5rem; margin-top: 1rem;
+        }
+        .api-badge {
+            display: inline-block; padding: 0.2rem 0.5rem; border-radius: 4px;
+            font-size: 0.65rem; font-weight: 700; margin-right: 0.3rem;
+        }
+        .api-free { background: rgba(0,230,118,0.15); color: var(--accent-green); }
+        .api-official { background: rgba(68,138,255,0.15); color: var(--accent-blue); }
+
+        @media (max-width: 768px) {
+            .header { padding: 0.75rem 1rem; }
+            .main { padding: 1rem; }
+            .kpi-grid { grid-template-columns: repeat(3, 1fr); }
+            .stage-distribution { flex-direction: column; }
+        }
+    </style>
+</head>
+<body>
+
+<header class="header">
+    <div class="header-inner">
+        <div class="logo">
+            <div class="logo-icon">V</div>
+            <div>
+                <h1>VPCA</h1>
+                <div class="subtitle">Volume Price Cycle Analysis</div>
+            </div>
+        </div>
+        <div class="header-actions">
+            <span class="last-update" id="lastUpdate">未取得</span>
+            <button class="btn btn-gold" id="btnReport" onclick="switchTab('report'); loadReport();">📋 買い推奨レポート</button>
+            <button class="btn btn-secondary" id="btnQuickRefresh" onclick="refreshData(true)">⚡ クイック更新</button>
+            <button class="btn btn-primary" id="btnFullRefresh" onclick="refreshData(false)">🔄 全銘柄更新</button>
+        </div>
+    </div>
+</header>
+
+<main class="main">
+
+    <!-- KPIカード -->
+    <div class="kpi-grid" id="kpiGrid">
+        <div class="kpi-card" style="--card-accent: var(--accent-green);">
+            <div class="kpi-value" id="kpiTotal">-</div>
+            <div class="kpi-label">分析銘柄数</div>
+        </div>
+        <div class="kpi-card" style="--card-accent: var(--stage1);">
+            <div class="kpi-value" id="kpiP1">-</div>
+            <div class="kpi-label">🟢 上昇序盤 (P1)</div>
+            <div class="kpi-sub">買い最適ゾーン</div>
+        </div>
+        <div class="kpi-card" style="--card-accent: var(--stage2);">
+            <div class="kpi-value" id="kpiP2">-</div>
+            <div class="kpi-label">🟡 上昇中盤 (P2)</div>
+        </div>
+        <div class="kpi-card" style="--card-accent: var(--stage5);">
+            <div class="kpi-value" id="kpiP5">-</div>
+            <div class="kpi-label">🔴 下降中盤 (P5)</div>
+        </div>
+        <div class="kpi-card" style="--card-accent: var(--accent-blue);">
+            <div class="kpi-value" id="kpiTransitions">-</div>
+            <div class="kpi-label">📊 ステージ遷移</div>
+            <div class="kpi-sub">本日の初動検知</div>
+        </div>
+        <div class="kpi-card" style="--card-accent: var(--stage6);">
+            <div class="kpi-value" id="kpiP6">-</div>
+            <div class="kpi-label">🟣 下降終盤 (P6)</div>
+            <div class="kpi-sub">底打ち候補</div>
+        </div>
+    </div>
+
+    <!-- タブ -->
+    <div class="tabs">
+        <button class="tab active" onclick="switchTab('stages')" id="tabStages">📊 ステージ一覧</button>
+        <button class="tab" onclick="switchTab('transitions')" id="tabTransitions">🔥 初動アラート</button>
+        <button class="tab" onclick="switchTab('distribution')" id="tabDistribution">📈 ステージ分布</button>
+        <button class="tab" onclick="switchTab('report')" id="tabReport">📋 買い推奨レポート</button>
+        <button class="tab" onclick="switchTab('themes')" id="tabThemes">🧠 AIテーマ分析</button>
+    </div>
+
+    <!-- ===== ステージ一覧タブ ===== -->
+    <div class="tab-content active" id="contentStages">
+        <div class="filters">
+            <div class="filter-group">
+                <span class="filter-label">価格:</span>
+                <button class="filter-btn active" onclick="filterStage('price', null, this)">全て</button>
+                <button class="filter-btn" onclick="filterStage('price', 1, this)">P1 上昇序盤</button>
+                <button class="filter-btn" onclick="filterStage('price', 2, this)">P2 上昇中盤</button>
+                <button class="filter-btn" onclick="filterStage('price', 3, this)">P3 上昇終盤</button>
+                <button class="filter-btn" onclick="filterStage('price', 4, this)">P4 下降序盤</button>
+                <button class="filter-btn" onclick="filterStage('price', 5, this)">P5 下降中盤</button>
+                <button class="filter-btn" onclick="filterStage('price', 6, this)">P6 下降終盤</button>
+            </div>
+            <div class="filter-group">
+                <span class="filter-label">出来高:</span>
+                <button class="filter-btn active" onclick="filterStage('volume', null, this)">全て</button>
+                <button class="filter-btn" onclick="filterStage('volume', 1, this)">V1 増加序盤</button>
+                <button class="filter-btn" onclick="filterStage('volume', 2, this)">V2 増加中盤</button>
+                <button class="filter-btn" onclick="filterStage('volume', 3, this)">V3 増加終盤</button>
+                <button class="filter-btn" onclick="filterStage('volume', 4, this)">V4 減少序盤</button>
+                <button class="filter-btn" onclick="filterStage('volume', 5, this)">V5 減少中盤</button>
+                <button class="filter-btn" onclick="filterStage('volume', 6, this)">V6 減少終盤</button>
+            </div>
+            <input type="text" class="search-input" id="searchInput" placeholder="🔍 ティッカー / 銘柄名 検索..." oninput="applyFilters()">
+        </div>
+
+        <div class="table-container">
+            <div class="table-scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th onclick="sortTable('ticker')">ティッカー <span class="sort-arrow">↕</span></th>
+                            <th onclick="sortTable('name')">銘柄名 <span class="sort-arrow">↕</span></th>
+                            <th onclick="sortTable('sector')">セクター <span class="sort-arrow">↕</span></th>
+                            <th onclick="sortTable('close')">終値 <span class="sort-arrow">↕</span></th>
+                            <th onclick="sortTable('volume')">出来高 <span class="sort-arrow">↕</span></th>
+                            <th onclick="sortTable('price_stage')">価格ステージ <span class="sort-arrow">↕</span></th>
+                            <th onclick="sortTable('volume_stage')">出来高ステージ <span class="sort-arrow">↕</span></th>
+                            <th>価格MA (短/中/長)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="stageTableBody">
+                        <tr><td colspan="8" class="loading"><div class="spinner"></div>データ読み込み中...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div style="padding: 0.5rem 1rem; font-size: 0.72rem; color: var(--text-muted);" id="tableInfo">-</div>
+    </div>
+
+    <!-- ===== 初動アラートタブ ===== -->
+    <div class="tab-content" id="contentTransitions">
+        <div class="alerts-grid" id="alertsGrid">
+            <div class="loading"><div class="spinner"></div>読み込み中...</div>
+        </div>
+    </div>
+
+    <!-- ===== ステージ分布タブ ===== -->
+    <div class="tab-content" id="contentDistribution">
+        <div class="stage-distribution" id="distributionCharts">
+            <div class="loading"><div class="spinner"></div>読み込み中...</div>
+        </div>
+    </div>
+
+    <!-- ===== 買い推奨レポートタブ ===== -->
+    <div class="tab-content" id="contentReport">
+        <div id="reportContent">
+            <div class="loading"><div class="spinner"></div>レポート生成中...</div>
+        </div>
+    </div>
+
+    <!-- ===== AIテーマ分析タブ ===== -->
+    <div class="tab-content" id="contentThemes">
+        <div id="themeContent">
+            <div class="loading"><div class="spinner"></div>テーマデータ読み込み中...</div>
+        </div>
+    </div>
+
+</main>
+
+<script>
+let allStageData = [];
+let currentSort = { key: 'ticker', asc: true };
+let currentFilters = { price: null, volume: null, search: '' };
+
+document.addEventListener('DOMContentLoaded', () => { loadAllData(); });
+
+async function loadAllData() {
+    await Promise.all([ loadStages(), loadTransitions(), loadSummary() ]);
+}
+
+async function loadStages() {
+    try {
+        const resp = await fetch('/api/stages');
+        const json = await resp.json();
+        if (json.error) {
+            document.getElementById('stageTableBody').innerHTML =
+                `<tr><td colspan="8" style="text-align:center;padding:2rem;color:var(--text-muted)">
+                ${json.error}<br><br>
+                <button class="btn btn-primary" onclick="refreshData(true)">⚡ データ取得開始</button>
+                </td></tr>`;
+            return;
+        }
+        allStageData = json.data;
+        document.getElementById('lastUpdate').textContent = `最終更新: ${json.last_update || '未取得'}`;
+        renderStageTable();
+        updateKPIs(json.summary, json.total);
+        renderDistribution(json.summary);
+    } catch(e) { console.error('ステージ読み込みエラー:', e); }
+}
+
+async function loadTransitions() {
+    try {
+        const resp = await fetch('/api/transitions');
+        const json = await resp.json();
+        if (json.data) renderAlerts(json.data);
+    } catch(e) { console.error('遷移読み込みエラー:', e); }
+}
+
+async function loadSummary() {
+    try {
+        const resp = await fetch('/api/summary');
+        const json = await resp.json();
+        if (json.alerts) document.getElementById('kpiTransitions').textContent = json.alerts.length;
+    } catch(e) {}
+}
+
+async function loadReport() {
+    const container = document.getElementById('reportContent');
+    container.innerHTML = '<div class="loading"><div class="spinner"></div>買い推奨レポートを生成中...</div>';
+
+    try {
+        const resp = await fetch('/api/report');
+        const json = await resp.json();
+        if (json.error) {
+            container.innerHTML = `<p style="color:var(--text-muted);padding:2rem;">${json.error}</p>`;
+            return;
+        }
+        renderReport(json);
+    } catch(e) {
+        container.innerHTML = '<p style="color:var(--accent-red);padding:2rem;">レポート生成に失敗しました</p>';
+    }
+}
+
+function renderReport(data) {
+    const container = document.getElementById('reportContent');
+    let html = `
+        <div class="report-header">
+            <div>
+                <h2 style="font-size:1.2rem;font-weight:800;">📋 VPCA 買い推奨レポート</h2>
+                <div style="font-size:0.8rem;color:var(--text-secondary);margin-top:0.3rem;">
+                    ${data.report_date} | 分析: ${data.total_analyzed}銘柄 |
+                    強力買い: ${data.summary.strong_buy_count} | 買い: ${data.summary.buy_count} | ウォッチ: ${data.summary.watch_count}
+                </div>
+            </div>
+        </div>`;
+
+    if (data.strong_buy.length) {
+        html += renderReportCategory('⭐ 強力買い推奨', data.strong_buy, 'var(--accent-gold)');
+    }
+    if (data.buy.length) {
+        html += renderReportCategory('🟢 買い推奨', data.buy, 'var(--accent-green)');
+    }
+    if (data.watch.length) {
+        html += renderReportCategory('👀 ウォッチリスト', data.watch, 'var(--accent-blue)');
+    }
+
+    if (!data.strong_buy.length && !data.buy.length && !data.watch.length) {
+        html += '<div style="text-align:center;padding:3rem;color:var(--text-muted);">現在、買い推奨銘柄はありません。データを更新してください。</div>';
+    }
+
+    // 無料API情報セクション
+    html += `
+        <div class="api-info" style="margin-top:2rem;">
+            <h3 style="font-size:0.9rem;font-weight:700;margin-bottom:0.8rem;">🔌 利用可能な無料API一覧</h3>
+            <table style="width:100%;font-size:0.78rem;">
+                <tr style="border-bottom:1px solid var(--border)">
+                    <th style="padding:0.5rem;text-transform:none;letter-spacing:0">API名</th>
+                    <th style="padding:0.5rem;text-transform:none;letter-spacing:0">提供元</th>
+                    <th style="padding:0.5rem;text-transform:none;letter-spacing:0">データ内容</th>
+                    <th style="padding:0.5rem;text-transform:none;letter-spacing:0">ステータス</th>
+                </tr>
+                <tr><td style="padding:0.5rem"><strong>yfinance</strong></td><td>Yahoo Finance</td>
+                    <td>OHLCV、銘柄情報</td>
+                    <td><span class="api-badge api-free">無料</span> <span style="color:var(--accent-green)">✅ 導入済</span></td></tr>
+                <tr><td style="padding:0.5rem"><strong>J-Quants API</strong></td><td>JPX（東証）</td>
+                    <td>上場銘柄一覧、株価、財務、セクター</td>
+                    <td><span class="api-badge api-free">無料</span><span class="api-badge api-official">公式</span> 導入可能</td></tr>
+                <tr><td style="padding:0.5rem"><strong>kabuステーション API</strong></td><td>三菱UFJ eスマート証券</td>
+                    <td>リアルタイム株価、板情報、20年日足</td>
+                    <td><span class="api-badge api-free">無料</span> 口座必要</td></tr>
+                <tr><td style="padding:0.5rem"><strong>Stooq</strong></td><td>Stooq.com</td>
+                    <td>日本株・指数の時系列データ</td>
+                    <td><span class="api-badge api-free">無料</span> 導入可能</td></tr>
+                <tr><td style="padding:0.5rem"><strong>株探スクレイピング</strong></td><td>kabutan.jp</td>
+                    <td>テーマ、ニュース、決算</td>
+                    <td><span class="api-badge api-free">無料</span> <span style="color:var(--accent-green)">✅ 導入済</span></td></tr>
+                <tr><td style="padding:0.5rem"><strong>Alpha Vantage</strong></td><td>Alpha Vantage</td>
+                    <td>株価、テクニカル指標、為替</td>
+                    <td><span class="api-badge api-free">無料(25回/日)</span> 導入可能</td></tr>
+            </table>
+        </div>`;
+
+    container.innerHTML = html;
+}
+
+function renderReportCategory(title, stocks, color) {
+    return `<div class="report-category" style="border-left:3px solid ${color}">
+        <div class="report-category-title" style="color:${color}">${title} (${stocks.length}銘柄)</div>
+        ${stocks.map(s => `
+            <div class="report-stock">
+                <div class="report-stock-main">
+                    <span class="report-stock-ticker" onclick="openKabutan('${s.ticker}')">${s.ticker}</span>
+                    <div>
+                        <span class="report-stock-name">${s.name}</span>
+                        <div class="report-stock-sector">${s.sector} / ${s.industry}</div>
+                    </div>
+                </div>
+                <div class="report-stock-stages">
+                    <span class="stage-badge stage-${s.price_stage}" style="font-size:0.65rem;padding:0.15rem 0.4rem">${s.price_stage_name}</span>
+                    <span class="stage-badge stage-${s.volume_stage}" style="font-size:0.65rem;padding:0.15rem 0.4rem">${s.volume_stage_name}</span>
+                </div>
+                <div style="text-align:right">
+                    <div class="report-stock-score" style="color:${color}">${s.score}</div>
+                    <div class="report-stock-rating">${s.rating}</div>
+                </div>
+                <div class="report-reasons">
+                    ${s.reasons.map(r => `<div class="report-reason">${r}</div>`).join('')}
+                </div>
+            </div>
+        `).join('')}
+    </div>`;
+}
+
+async function loadThemes() {
+    const container = document.getElementById('themeContent');
+    container.innerHTML = '<div class="loading"><div class="spinner"></div>AIテーマ分析を実行中...</div>';
+    try {
+        const resp = await fetch('/api/theme-analysis');
+        const json = await resp.json();
+        let html = '';
+        if (json.news && json.news.length) {
+            html += `<div class="theme-card"><div class="theme-title">📰 最新マーケットニュース</div>
+                <ul class="news-list">${json.news.map(n => `<li class="news-item"><a href="${n.url}" target="_blank">${n.title}</a></li>`).join('')}</ul></div>`;
+        }
+        if (json.ai_analysis) {
+            html += `<div class="ai-analysis"><h2>🧠 AI深層分析</h2>${formatAnalysis(json.ai_analysis)}</div>`;
+        }
+        container.innerHTML = html || '<p style="color:var(--text-muted);padding:2rem;">テーマデータがありません</p>';
+    } catch(e) {
+        container.innerHTML = '<p style="color:var(--accent-red);padding:2rem;">テーマ分析の読み込みに失敗しました</p>';
+    }
+}
+
+function formatAnalysis(text) {
+    return text.replace(/^### (.*$)/gm,'<h3>$1</h3>').replace(/^## (.*$)/gm,'<h2>$1</h2>')
+        .replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>').replace(/\n\n/g,'</p><p>').replace(/\n/g,'<br>');
+}
+
+function renderStageTable() {
+    let data = [...allStageData];
+    if (currentFilters.price) data = data.filter(d => d.price_stage === currentFilters.price);
+    if (currentFilters.volume) data = data.filter(d => d.volume_stage === currentFilters.volume);
+    if (currentFilters.search) {
+        const q = currentFilters.search.toLowerCase();
+        data = data.filter(d => d.ticker.toLowerCase().includes(q) || (d.name||'').toLowerCase().includes(q));
+    }
+    data.sort((a, b) => {
+        let va = a[currentSort.key] ?? '', vb = b[currentSort.key] ?? '';
+        if (typeof va === 'string') { va = va.toLowerCase(); vb = (vb||'').toLowerCase(); }
+        if (va < vb) return currentSort.asc ? -1 : 1;
+        if (va > vb) return currentSort.asc ? 1 : -1;
+        return 0;
+    });
+    const tbody = document.getElementById('stageTableBody');
+    if (!data.length) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:2rem;color:var(--text-muted)">該当銘柄なし</td></tr>';
+        document.getElementById('tableInfo').textContent = '0 銘柄';
+        return;
+    }
+    tbody.innerHTML = data.map(d => `
+        <tr>
+            <td class="ticker-cell" onclick="openKabutan('${d.ticker}')">${d.ticker}</td>
+            <td class="name-cell">${d.name || d.ticker}</td>
+            <td class="sector-cell">${d.sector || ''}</td>
+            <td class="price-cell">${Number(d.close).toLocaleString('ja-JP',{minimumFractionDigits:0,maximumFractionDigits:1})}</td>
+            <td class="volume-cell">${Number(d.volume).toLocaleString()}</td>
+            <td><span class="stage-badge stage-${d.price_stage}">${d.price_label || ('P'+d.price_stage+' '+d.price_stage_name)}</span></td>
+            <td><span class="stage-badge stage-${d.volume_stage}">${d.volume_label || ('V'+d.volume_stage+' '+d.volume_stage_name)}</span></td>
+            <td style="font-size:0.72rem;color:var(--text-secondary);font-variant-numeric:tabular-nums">
+                ${fmt(d.price_ma_short)} / ${fmt(d.price_ma_mid)} / ${fmt(d.price_ma_long)}
+            </td>
+        </tr>
+    `).join('');
+    document.getElementById('tableInfo').textContent = `${data.length} / ${allStageData.length} 銘柄表示`;
+}
+
+function fmt(v) { return v != null ? Number(v).toLocaleString('ja-JP',{minimumFractionDigits:1,maximumFractionDigits:1}) : '-'; }
+
+function renderAlerts(alerts) {
+    const grid = document.getElementById('alertsGrid');
+    if (!alerts.length) {
+        grid.innerHTML = '<div style="padding:2rem;color:var(--text-muted);text-align:center">本日のステージ遷移はありません</div>';
+        return;
+    }
+    grid.innerHTML = alerts.map(a => {
+        const isHot = a.transition_type.includes('🔥');
+        const isBullish = a.transition_type.includes('🟢');
+        return `<div class="alert-card ${isHot?'hot':isBullish?'bullish':''}">
+            <div>
+                <span class="alert-ticker" onclick="openKabutan('${a.ticker}')" style="cursor:pointer">${a.ticker}</span>
+                <span class="alert-name">${a.name || ''}</span>
+            </div>
+            <div class="alert-type">${a.transition_type}</div>
+            <div class="alert-details">
+                価格: <span class="stage-badge stage-${a.prev_price_stage}" style="font-size:0.65rem;padding:0.15rem 0.4rem">P${a.prev_price_stage}</span>
+                → <span class="stage-badge stage-${a.curr_price_stage}" style="font-size:0.65rem;padding:0.15rem 0.4rem">P${a.curr_price_stage}</span>
+                &nbsp;|&nbsp;
+                出来高: <span class="stage-badge stage-${a.prev_volume_stage}" style="font-size:0.65rem;padding:0.15rem 0.4rem">V${a.prev_volume_stage}</span>
+                → <span class="stage-badge stage-${a.curr_volume_stage}" style="font-size:0.65rem;padding:0.15rem 0.4rem">V${a.curr_volume_stage}</span>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+function renderDistribution(summary) {
+    if (!summary) return;
+    const stages = [
+        {key:'price',title:'📊 価格ステージ分布',labels:{1:'P1 上昇序盤',2:'P2 上昇中盤',3:'P3 上昇終盤',4:'P4 下降序盤',5:'P5 下降中盤',6:'P6 下降終盤'}},
+        {key:'volume',title:'📊 出来高ステージ分布',labels:{1:'V1 増加序盤',2:'V2 増加中盤',3:'V3 増加終盤',4:'V4 減少序盤',5:'V5 減少中盤',6:'V6 減少終盤'}},
+    ];
+    const colors = ['var(--stage1)','var(--stage2)','var(--stage3)','var(--stage4)','var(--stage5)','var(--stage6)'];
+    const total = summary.total || 1;
+    const container = document.getElementById('distributionCharts');
+    container.innerHTML = stages.map(s => {
+        const data = summary[s.key] || {};
+        let maxCount = 0;
+        for (let i=1;i<=6;i++) maxCount = Math.max(maxCount, (data[i]?.count||0));
+        return `<div class="dist-chart"><div class="dist-title">${s.title}</div>
+            ${[1,2,3,4,5,6].map(i => {
+                const count = data[i]?.count||0;
+                const pct = maxCount>0?(count/maxCount*100):0;
+                return `<div class="bar-row">
+                    <div class="bar-label" style="color:${colors[i-1]}">${s.labels[i]}</div>
+                    <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${colors[i-1]}">${count>0?count:''}</div></div>
+                    <div class="bar-count">${((count/total)*100).toFixed(0)}%</div>
+                </div>`;
+            }).join('')}
+        </div>`;
+    }).join('');
+}
+
+function updateKPIs(summary, total) {
+    document.getElementById('kpiTotal').textContent = total || 0;
+    if (summary?.price) {
+        document.getElementById('kpiP1').textContent = summary.price[1]?.count || 0;
+        document.getElementById('kpiP2').textContent = summary.price[2]?.count || 0;
+        document.getElementById('kpiP5').textContent = summary.price[5]?.count || 0;
+        document.getElementById('kpiP6').textContent = summary.price[6]?.count || 0;
+    }
+}
+
+function switchTab(tab) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+    document.getElementById('tab'+tab.charAt(0).toUpperCase()+tab.slice(1)).classList.add('active');
+    document.getElementById('content'+tab.charAt(0).toUpperCase()+tab.slice(1)).classList.add('active');
+    if (tab==='themes' && !document.getElementById('themeContent').querySelector('.theme-card')) loadThemes();
+    if (tab==='report' && !document.getElementById('reportContent').querySelector('.report-category')) loadReport();
+}
+
+function filterStage(type, stage, btn) {
+    const group = btn.closest('.filter-group');
+    group.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentFilters[type] = stage;
+    renderStageTable();
+}
+function applyFilters() { currentFilters.search = document.getElementById('searchInput').value; renderStageTable(); }
+function sortTable(key) {
+    if (currentSort.key===key) currentSort.asc=!currentSort.asc;
+    else { currentSort.key=key; currentSort.asc=true; }
+    renderStageTable();
+}
+
+async function refreshData(quick) {
+    const btn = quick ? document.getElementById('btnQuickRefresh') : document.getElementById('btnFullRefresh');
+    btn.disabled = true; btn.textContent = '⏳ 更新中...';
+    try {
+        const resp = await fetch(`/api/refresh?quick=${quick}`, {method:'POST'});
+        const json = await resp.json();
+        if (json.status==='success') await loadAllData();
+        else alert('更新エラー: '+(json.message||'不明なエラー'));
+    } catch(e) { alert('更新失敗: '+e.message); }
+    finally { btn.disabled=false; btn.textContent=quick?'⚡ クイック更新':'🔄 全銘柄更新'; }
+}
+
+function openKabutan(ticker) { window.open(`https://kabutan.jp/stock/?code=${ticker}`, '_blank'); }
+</script>
+</body>
+</html>

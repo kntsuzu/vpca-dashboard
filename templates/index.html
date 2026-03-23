@@ -340,7 +340,10 @@
             </div>
         </div>
         <div class="header-actions">
-            <span class="last-update" id="lastUpdate">未取得</span>
+            <div style="display:flex; flex-direction:column; align-items:flex-end;">
+                <span class="last-update" id="lastUpdate">未取得</span>
+                <span class="last-update" id="nextScreening" style="color:var(--accent-blue);">次回定時スクリーニング: 未設定</span>
+            </div>
             <button class="btn btn-gold" id="btnReport" onclick="switchTab('report'); loadReport();">📋 買い推奨レポート</button>
             <button class="btn btn-secondary" id="btnQuickRefresh" onclick="refreshData(true)">⚡ クイック更新</button>
             <button class="btn btn-primary" id="btnFullRefresh" onclick="refreshData(false)">🔄 全銘柄更新</button>
@@ -428,7 +431,13 @@
                             <th onclick="sortTable('volume')">出来高 <span class="sort-arrow">↕</span></th>
                             <th onclick="sortTable('price_stage')">価格ステージ <span class="sort-arrow">↕</span></th>
                             <th onclick="sortTable('volume_stage')">出来高ステージ <span class="sort-arrow">↕</span></th>
-                            <th>価格MA (短/中/長)</th>
+                            <th onclick="sortTable('tech_signal')">テクニカル <span class="sort-arrow">↕</span></th>
+                            <th onclick="sortTable('rsi')">RSI <span class="sort-arrow">↕</span></th>
+                            <th onclick="sortTable('macd')">MACD <span class="sort-arrow">↕</span></th>
+                            <th onclick="sortTable('per')">PER <span class="sort-arrow">↕</span></th>
+                            <th onclick="sortTable('pbr')">PBR <span class="sort-arrow">↕</span></th>
+                            <th onclick="sortTable('dividend_yield')">配当 <span class="sort-arrow">↕</span></th>
+                            <th onclick="sortTable('margin_ratio')">信用倍率 <span class="sort-arrow">↕</span></th>
                         </tr>
                     </thead>
                     <tbody id="stageTableBody">
@@ -495,6 +504,7 @@ async function loadStages() {
         }
         allStageData = json.data;
         document.getElementById('lastUpdate').textContent = `最終更新: ${json.last_update || '未取得'}`;
+        if (json.next_screening) document.getElementById('nextScreening').textContent = `次回定時スクリーニング: ${json.next_screening}`;
         renderStageTable();
         updateKPIs(json.summary, json.total);
         renderDistribution(json.summary);
@@ -611,6 +621,9 @@ function renderReportCategory(title, stocks, color) {
                 <div class="report-stock-stages">
                     <span class="stage-badge stage-${s.price_stage}" style="font-size:0.65rem;padding:0.15rem 0.4rem">${s.price_stage_name}</span>
                     <span class="stage-badge stage-${s.volume_stage}" style="font-size:0.65rem;padding:0.15rem 0.4rem">${s.volume_stage_name}</span>
+                    <span style="font-size:0.72rem; color:var(--text-secondary); margin-left:0.5rem">
+                        ${s.tech_signal} | RSI: ${s.rsi||'-'} | PER: ${s.per||'-'} | PBR: ${s.pbr||'-'} | 信用: ${s.margin_ratio||'-'}
+                    </span>
                 </div>
                 <div style="text-align:right">
                     <div class="report-stock-score" style="color:${color}">${s.score}</div>
@@ -679,9 +692,13 @@ function renderStageTable() {
             <td class="volume-cell">${Number(d.volume).toLocaleString()}</td>
             <td><span class="stage-badge stage-${d.price_stage}">${d.price_label || ('P'+d.price_stage+' '+d.price_stage_name)}</span></td>
             <td><span class="stage-badge stage-${d.volume_stage}">${d.volume_label || ('V'+d.volume_stage+' '+d.volume_stage_name)}</span></td>
-            <td style="font-size:0.72rem;color:var(--text-secondary);font-variant-numeric:tabular-nums">
-                ${fmt(d.price_ma_short)} / ${fmt(d.price_ma_mid)} / ${fmt(d.price_ma_long)}
-            </td>
+            <td style="font-size:0.75rem;">${d.tech_signal || '⚪ N/A'}</td>
+            <td style="font-variant-numeric:tabular-nums; color:${d.rsi && d.rsi<30?'var(--accent-green)':d.rsi && d.rsi>70?'var(--accent-red)':'inherit'}">${fmt(d.rsi)}</td>
+            <td style="font-variant-numeric:tabular-nums; color:${d.macd_gc_recent?'var(--accent-green)':d.macd_dc_recent?'var(--accent-red)':'inherit'}">${fmt(d.macd)}</td>
+            <td style="font-variant-numeric:tabular-nums">${fmt(d.per)}</td>
+            <td style="font-variant-numeric:tabular-nums">${fmt(d.pbr)}</td>
+            <td style="font-variant-numeric:tabular-nums">${d.dividend_yield ? d.dividend_yield.toFixed(1)+'%' : '-'}</td>
+            <td style="font-variant-numeric:tabular-nums; color:${d.margin_ratio && d.margin_ratio<1?'var(--accent-green)':'inherit'}">${fmt(d.margin_ratio)}</td>
         </tr>
     `).join('');
     document.getElementById('tableInfo').textContent = `${data.length} / ${allStageData.length} 銘柄表示`;

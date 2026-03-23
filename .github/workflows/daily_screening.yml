@@ -1,0 +1,22 @@
+name: Daily VPCA Screening
+
+on:
+  schedule:
+    # 毎日 平日の15:35 JST (UTC 06:35) に実行
+    # cron: 'minute hour day_of_month month day_of_week'
+    - cron: '35 6 * * 1-5'
+  workflow_dispatch: # 手動実行用ボタンも有効化
+
+jobs:
+  ping_render_endpoint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger VPCA Analysis
+        run: |
+          echo "Triggering Render.com endpoint to run daily analysis at 15:35 JST..."
+          # 初回はRenderがSleepしている可能性があるため、最大3回リトライ
+          curl -X POST "${{ secrets.RENDER_URL }}/api/refresh?quick=false" \
+            --connect-timeout 60 \
+            --max-time 300 \
+            --retry 3 \
+            --retry-delay 10
